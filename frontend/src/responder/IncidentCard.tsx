@@ -1,6 +1,7 @@
 import { ClockIcon, MapPinIcon } from '../components/icons'
 import type { Incident } from '../shared/types'
 import { STATUS_BADGE } from './statusStyles'
+import { formatIncidentTime } from '../lib/formatIncidentTime'
 
 type IncidentCardProps = {
   incident: Incident
@@ -43,7 +44,7 @@ export default function IncidentCard({
         </span>
         <span className="flex items-center gap-1 text-xs font-bold text-ink-muted">
           <ClockIcon className="h-3 w-3" />
-          {incident.time}
+          {formatIncidentTime(incident.reportedAt, incident.time)}
         </span>
       </div>
 

@@ -6,6 +6,7 @@ import {
   ShieldIcon,
 } from '../components/icons'
 import { useIncidents } from '../context/IncidentContext'
+import { formatIncidentLoggedAt } from '../lib/formatIncidentTime'
 
 /**
  * Maps an incident's status to how many of the three tracking steps are
@@ -47,7 +48,7 @@ export default function Tracking() {
     {
       icon: <CheckCircle2Icon className="h-5 w-5" />,
       title: 'Report Received',
-      detail: `${incident.time} - Logged in system`,
+      detail: formatIncidentLoggedAt(incident.reportedAt, incident.time),
     },
     {
       icon: <ShieldIcon className="h-5 w-5" />,

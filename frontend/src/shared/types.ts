@@ -13,7 +13,10 @@ export type Incident = {
   type: string
   location: string
   locationText: string
+  /** Server-derived display time (e.g. "02:15 PM"). */
   time: string
+  /** Server-authoritative ISO timestamp (UTC). */
+  reportedAt?: string | null
   status: IncidentStatus
   tagged: string
   severity: SeverityLevel
