@@ -26,12 +26,20 @@ public class IncidentService {
     /** Specific responder departments. Tagging all of these normalizes to General Dispatch. */
     private static final Set<String> SPECIFIC_DEPARTMENTS = Set.of(
             "Alpha Base", "Medical Center", "Fire Station");
+    private static final Set<String> ALLOWED_DEPARTMENTS = Set.of(
+            "Alpha Base", "Medical Center", "Fire Station", "General Dispatch");
     private static final String GENERAL_TAG = "General Dispatch";
     private static final ZoneId DISPLAY_ZONE = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("hh:mm a");
     private static final DateTimeFormatter ID_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final char[] ID_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_IMAGES = 4;
+    private static final int MAX_IMAGE_CHARS = 1_500_000; // ~1.1MB binary as base64 data URL
+    private static final int MAX_TOTAL_IMAGE_CHARS = 5_000_000;
+    private static final int MAX_TEXT_CHARS = 5_000;
+    private static final int MAX_LOCATION_TEXT_CHARS = 500;
+    private static final int MAX_SHORT_TEXT_CHARS = 200;
 
     private final IncidentRepository repository;
     private final SimpMessagingTemplate messagingTemplate;
@@ -47,12 +55,12 @@ public class IncidentService {
      * Incident ID and report timestamp are server-generated.
      */
     public Incident createIncident(IncidentRequest request, String reporterId) {
-        if (request.getLocationText() == null || request.getLocationText().isBlank()) {
-            throw new IllegalArgumentException("locationText must not be blank");
-        }
-        if (request.getText() == null || request.getText().isBlank()) {
-            throw new IllegalArgumentException("text must not be blank");
-        }
+        String locationText = requireTrimmed(request.getLocationText(), "locationText", MAX_LOCATION_TEXT_CHARS);
+        String text = requireTrimmed(request.getText(), "text", MAX_TEXT_CHARS);
+        String type = trimToNull(request.getType(), "type", MAX_SHORT_TEXT_CHARS);
+        String location = trimToNull(request.getLocation(), "location", MAX_SHORT_TEXT_CHARS);
+        String severity = normalizeSeverity(request.getSeverity());
+        List<String> images = normalizeImages(request.getImages());
 
         // Idempotent replay: if a client resends an existing incident id for the same
         // reporter (e.g. offline retry), return the original record unchanged.
@@ -67,16 +75,16 @@ public class IncidentService {
         Instant reportedAt = Instant.now();
         Incident incident = Incident.builder()
                 .id(generateIncidentId(reportedAt))
-                .type(request.getType())
-                .location(request.getLocation())
-                .locationText(request.getLocationText().trim())
+                .type(type)
+                .location(location)
+                .locationText(locationText)
                 .time(formatDisplayTime(reportedAt))
                 .reportedAt(reportedAt)
                 .status("Reported")
                 .tagged(normalizeTagged(request.getTagged()))
-                .severity(request.getSeverity() != null ? request.getSeverity() : "medium")
-                .text(request.getText().trim())
-                .images(request.getImages() != null ? request.getImages() : List.of())
+                .severity(severity)
+                .text(text)
+                .images(images)
                 .reporterId(reporterId)
                 .build();
 
@@ -112,6 +120,7 @@ public class IncidentService {
      *   <li>Contains {@code General Dispatch} → {@code General Dispatch}</li>
      *   <li>Tags all specific departments (Alpha Base, Medical Center, Fire Station)
      *       → {@code General Dispatch} (visible to all departments)</li>
+     *   <li>Unknown departments are rejected.</li>
      * </ul>
      */
     static String normalizeTagged(String tagged) {
@@ -121,6 +130,8 @@ public class IncidentService {
         List<String> parts = java.util.Arrays.stream(tagged.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
+                .map(IncidentService::canonicalDepartment)
+                .distinct()
                 .toList();
         if (parts.isEmpty() || parts.contains(GENERAL_TAG)) {
             return GENERAL_TAG;
@@ -129,6 +140,75 @@ public class IncidentService {
             return GENERAL_TAG;
         }
         return String.join(", ", parts);
+    }
+
+    private static String canonicalDepartment(String value) {
+        for (String allowed : ALLOWED_DEPARTMENTS) {
+            if (allowed.equalsIgnoreCase(value)) {
+                return allowed;
+            }
+        }
+        throw new IllegalArgumentException("Unknown department tag: " + value);
+    }
+
+    private static String requireTrimmed(String value, String field, int maxChars) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " must not be blank");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() > maxChars) {
+            throw new IllegalArgumentException(field + " must be at most " + maxChars + " characters");
+        }
+        return trimmed;
+    }
+
+    private static String trimToNull(String value, String field, int maxChars) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > maxChars) {
+            throw new IllegalArgumentException(field + " must be at most " + maxChars + " characters");
+        }
+        return trimmed;
+    }
+
+    private static String normalizeSeverity(String severity) {
+        if (severity == null || severity.isBlank()) {
+            return "medium";
+        }
+        String normalized = severity.trim().toLowerCase();
+        if (!VALID_SEVERITIES.contains(normalized)) {
+            throw new IllegalArgumentException(
+                    "Invalid severity: " + severity + ". Must be one of " + VALID_SEVERITIES);
+        }
+        return normalized;
+    }
+
+    private static List<String> normalizeImages(List<String> images) {
+        if (images == null || images.isEmpty()) {
+            return List.of();
+        }
+        if (images.size() > MAX_IMAGES) {
+            throw new IllegalArgumentException("images must contain at most " + MAX_IMAGES + " items");
+        }
+        int total = 0;
+        for (String image : images) {
+            if (image == null || image.isBlank()) {
+                throw new IllegalArgumentException("images must not contain blank values");
+            }
+            int len = image.length();
+            if (len > MAX_IMAGE_CHARS) {
+                throw new IllegalArgumentException("each image must be at most " + MAX_IMAGE_CHARS + " characters");
+            }
+            total += len;
+            if (total > MAX_TOTAL_IMAGE_CHARS) {
+                throw new IllegalArgumentException("total image payload is too large");
+            }
+            if (!image.startsWith("data:image/")) {
+                throw new IllegalArgumentException("images must be data image URLs");
+            }
+        }
+        return List.copyOf(images);
     }
 
     static boolean isVisibleToUnit(String tagged, String unit) {
