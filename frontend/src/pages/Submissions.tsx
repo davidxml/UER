@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { useIncidents } from '../context/IncidentContext'
 import type { IncidentStatus } from '../shared/types'
+import { formatIncidentDateTime } from '../lib/formatIncidentTime'
 
 const STATUS_STYLES: Record<IncidentStatus, string> = {
   Reported: 'bg-status-warning/20 text-status-warning',
@@ -100,7 +101,7 @@ export default function Submissions() {
                   </div>
                   <div className="flex items-center gap-2">
                     <ClockIcon className="h-4 w-4" />
-                    <span>Today, {incident.time}</span>
+                    <span>{formatIncidentDateTime(incident.reportedAt, incident.time)}</span>
                   </div>
                 </div>
 

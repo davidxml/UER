@@ -112,21 +112,14 @@ export default function Home() {
         ? 'General Dispatch'
         : selectedDepts.join(', ')
     const formattedLocation = formatLocation(locationText)
-    const now = new Date()
-    const time = now.toLocaleTimeString('en-NG', {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
 
     setIsSubmitting(true)
     try {
       const incident = await api.post<Incident>('/api/v1/incidents', {
-        id: `INC-${now.getFullYear()}-${String(Math.floor(Math.random() * 9000) + 1000)}`,
         type: incidentTitle(tagged),
         locationText: formattedLocation,
         tagged,
         text: message.trim(),
-        time,
         severity: 'medium',
         images: attachments,
       })
