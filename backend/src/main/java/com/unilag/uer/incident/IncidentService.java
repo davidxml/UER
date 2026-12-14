@@ -1,5 +1,9 @@
 package com.unilag.uer.incident;
 
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +27,11 @@ public class IncidentService {
     private static final Set<String> SPECIFIC_DEPARTMENTS = Set.of(
             "Alpha Base", "Medical Center", "Fire Station");
     private static final String GENERAL_TAG = "General Dispatch";
+    private static final ZoneId DISPLAY_ZONE = ZoneId.of("Africa/Lagos");
+    private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("hh:mm a");
+    private static final DateTimeFormatter ID_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final char[] ID_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final IncidentRepository repository;
     private final SimpMessagingTemplate messagingTemplate;
@@ -35,12 +44,9 @@ public class IncidentService {
     /**
      * Persists a new incident on behalf of the authenticated reporter. The
      * reporter id is taken from the security context, never from the body.
+     * Incident ID and report timestamp are server-generated.
      */
     public Incident createIncident(IncidentRequest request, String reporterId) {
-        // The client generates the id so an offline report can be replayed.
-        if (request.getId() == null || request.getId().isBlank()) {
-            throw new IllegalArgumentException("id must not be blank");
-        }
         if (request.getLocationText() == null || request.getLocationText().isBlank()) {
             throw new IllegalArgumentException("locationText must not be blank");
         }
@@ -48,12 +54,24 @@ public class IncidentService {
             throw new IllegalArgumentException("text must not be blank");
         }
 
+        // Idempotent replay: if a client resends an existing incident id for the same
+        // reporter (e.g. offline retry), return the original record unchanged.
+        String requestedId = request.getId();
+        if (requestedId != null && !requestedId.isBlank()) {
+            Optional<Incident> existing = repository.findById(requestedId.trim());
+            if (existing.isPresent() && reporterId != null && reporterId.equals(existing.get().getReporterId())) {
+                return existing.get();
+            }
+        }
+
+        Instant reportedAt = Instant.now();
         Incident incident = Incident.builder()
-                .id(request.getId())
+                .id(generateIncidentId(reportedAt))
                 .type(request.getType())
                 .location(request.getLocation())
                 .locationText(request.getLocationText().trim())
-                .time(request.getTime())
+                .time(formatDisplayTime(reportedAt))
+                .reportedAt(reportedAt)
                 .status("Reported")
                 .tagged(normalizeTagged(request.getTagged()))
                 .severity(request.getSeverity() != null ? request.getSeverity() : "medium")
@@ -65,6 +83,26 @@ public class IncidentService {
         Incident saved = repository.save(incident);
         messagingTemplate.convertAndSend("/topic/incidents", saved);
         return saved;
+    }
+
+    private String generateIncidentId(Instant reportedAt) {
+        String date = ID_DATE.format(reportedAt.atZone(DISPLAY_ZONE));
+        for (int attempt = 0; attempt < 5; attempt++) {
+            StringBuilder suffix = new StringBuilder(6);
+            for (int i = 0; i < 6; i++) {
+                suffix.append(ID_ALPHABET[RANDOM.nextInt(ID_ALPHABET.length)]);
+            }
+            String id = "INC-" + date + "-" + suffix;
+            if (!repository.existsById(id)) {
+                return id;
+            }
+        }
+        // Extremely unlikely fallback: add more entropy.
+        return "INC-" + date + "-" + java.util.UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private static String formatDisplayTime(Instant reportedAt) {
+        return DISPLAY_TIME.format(reportedAt.atZone(DISPLAY_ZONE)).toUpperCase();
     }
 
     /**
@@ -116,7 +154,7 @@ public class IncidentService {
      * Returns every incident visible to the caller. When a department/unit is
      * supplied, the list includes incidents routed to that unit and
      * {@code General Dispatch} incidents (visible to all departments). Results
-     * are sorted newest first by the {@code time} field.
+     * are sorted newest first.
      */
     public List<Incident> getIncidents(Optional<String> department) {
         String unit = department.filter(d -> !d.isBlank()).orElse(null);
@@ -127,16 +165,21 @@ public class IncidentService {
                         .toList();
 
         return incidents.stream()
-                .sorted(Comparator.comparing(Incident::getTime).reversed())
+                .sorted(NEWEST_FIRST)
                 .toList();
     }
 
     /** Incidents created by one reporter. */
     public List<Incident> getIncidentsForReporter(String reporterId) {
         return repository.findByReporterId(reporterId).stream()
-                .sorted(Comparator.comparing(Incident::getTime).reversed())
+                .sorted(NEWEST_FIRST)
                 .toList();
     }
+
+    private static final Comparator<Incident> NEWEST_FIRST =
+            Comparator.comparing(Incident::getReportedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(Incident::getTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(Incident::getId, Comparator.nullsLast(Comparator.reverseOrder()));
 
     /**
      * Returns a single incident. Responders may only read incidents routed to
