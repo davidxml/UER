@@ -65,9 +65,12 @@ public class SecurityConfig {
                 .requestMatchers("/error").permitAll()
                 // Unauthenticated liveness probe for the hosting platform.
                 .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
-                // Public auth endpoints and the WebSocket handshake (STOMP CONNECT
-                // performs its own token check).
-                .requestMatchers("/api/v1/auth/**").permitAll()
+                // Public auth endpoints (explicit). STOMP CONNECT performs its own
+                // token check on the WebSocket handshake.
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll()
                 .requestMatchers("/ws/**").permitAll()
                 // Account administration.
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
