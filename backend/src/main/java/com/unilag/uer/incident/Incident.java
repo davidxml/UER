@@ -1,12 +1,12 @@
 package com.unilag.uer.incident;
 
+import java.time.Instant;
 import java.util.List;
 
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -18,9 +18,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * A reported incident, mirroring the exact JSON contract the UER frontend
- * posts. The {@code id} is client-generated (e.g. "INC-2026-452") and stored
- * as-is; there is no server-side key generation.
+ * A reported incident, mirroring the JSON contract the UER frontends consume.
+ * The {@code id} and {@code reportedAt} are server-generated on create.
  */
 @Entity
 @Table(name = "incidents")
@@ -47,9 +46,13 @@ public class Incident {
     @Column(name = "location_text")
     private String locationText;
 
-    /** "HH:MM" as sent by the client. */
+    /** Human-readable display time (server-derived, e.g. "02:15 PM"). */
     @Column(name = "time")
     private String time;
+
+    /** Server-authoritative report timestamp (UTC). */
+    @Column(name = "reported_at")
+    private Instant reportedAt;
 
     /** "Reported" | "En Route" | "Resolved". */
     @Column(name = "status", nullable = false)

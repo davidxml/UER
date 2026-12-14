@@ -14,8 +14,13 @@ CREATE TABLE IF NOT EXISTS incidents (
     tagged        text,
     severity      text,
     text          text,
-    images        jsonb DEFAULT '[]'
+    images        jsonb DEFAULT '[]',
+    reported_at   timestamptz
 );
+
+-- Server-authoritative incident dating (idempotent migration for existing DBs).
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reported_at timestamptz;
+CREATE INDEX IF NOT EXISTS incidents_reported_at_idx ON incidents (reported_at DESC);
 
 -- Accounts: students (REPORTER), staff (RESPONDER) and admins.
 CREATE TABLE IF NOT EXISTS users (
