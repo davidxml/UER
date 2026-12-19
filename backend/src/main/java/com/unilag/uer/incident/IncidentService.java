@@ -237,12 +237,14 @@ public class IncidentService {
      * are sorted newest first.
      */
     public List<Incident> getIncidents(Optional<String> department) {
-        String unit = department.filter(d -> !d.isBlank()).orElse(null);
-        List<Incident> incidents = unit == null
-                ? repository.findAll()
-                : repository.findAll().stream()
-                        .filter(i -> isVisibleToUnit(i.getTagged(), unit))
-                        .toList();
+        String unit = department.filter(d -> !d.isBlank()).map(String::trim).orElse(null);
+        List<Incident> incidents;
+        if (unit == null || GENERAL_TAG.equals(unit)) {
+            // Admin (null) and General Dispatch responders have campus-wide access.
+            incidents = repository.findAll();
+        } else {
+            incidents = repository.findVisibleToUnit(GENERAL_TAG, unit);
+        }
 
         return incidents.stream()
                 .sorted(NEWEST_FIRST)
@@ -282,14 +284,15 @@ public class IncidentService {
      * accepted. Responders may only change incidents tagged to their unit.
      */
     public Incident updateStatus(String id, String newStatus, String unit) {
-        if (!VALID_STATUSES.contains(newStatus)) {
+        String status = newStatus == null ? "" : newStatus.trim();
+        if (!VALID_STATUSES.contains(status)) {
             throw new IllegalArgumentException(
                     "Invalid status: " + newStatus + ". Must be one of " + VALID_STATUSES);
         }
 
         Incident incident = getIncidentById(id);
         requireUnitAccess(incident, unit);
-        incident.setStatus(newStatus);
+        incident.setStatus(status);
         Incident updated = repository.save(incident);
         messagingTemplate.convertAndSend("/topic/incidents", updated);
         return updated;
@@ -300,14 +303,15 @@ public class IncidentService {
      * accepted. Responders may only change incidents tagged to their unit.
      */
     public Incident updateSeverity(String id, String newSeverity, String unit) {
-        if (!VALID_SEVERITIES.contains(newSeverity)) {
+        String severity = newSeverity == null ? "" : newSeverity.trim().toLowerCase();
+        if (!VALID_SEVERITIES.contains(severity)) {
             throw new IllegalArgumentException(
                     "Invalid severity: " + newSeverity + ". Must be one of " + VALID_SEVERITIES);
         }
 
         Incident incident = getIncidentById(id);
         requireUnitAccess(incident, unit);
-        incident.setSeverity(newSeverity);
+        incident.setSeverity(severity);
         Incident updated = repository.save(incident);
         messagingTemplate.convertAndSend("/topic/incidents", updated);
         return updated;

@@ -42,25 +42,22 @@ public class AdminService {
 
     @Transactional
     public UserDto createResponder(CreateResponderRequest request) {
-        if (!ALLOWED_UNITS.contains(request.unit())) {
-            throw new IllegalArgumentException(
-                    "Unknown responder unit. Allowed: " + String.join(", ", ALLOWED_UNITS));
-        }
+        String unit = canonicalUnit(request.unit());
         String email = request.loginId().trim().toLowerCase(Locale.ROOT);
         if (users.existsByLoginIdIgnoreCase(email)) {
             throw new ConflictException("An account already exists for this email");
         }
 
-        String phone = request.phoneNumber() == null ? null : request.phoneNumber().trim();
-        if (phone != null && phone.isBlank()) phone = null;
+        String displayName = request.displayName().trim();
+        String phone = normalizePhone(request.phoneNumber());
 
         User responder = User.builder()
                 .id(java.util.UUID.randomUUID().toString())
                 .loginId(email)
-                .displayName(request.displayName().trim())
+                .displayName(displayName)
                 .passwordHash(encoder.encode(request.password()))
                 .role(Role.RESPONDER)
-                .department(request.unit())
+                .department(unit)
                 .phoneNumber(phone)
                 .verificationStatus(VerificationStatus.UNVERIFIED)
                 .enabled(true)
@@ -70,6 +67,33 @@ public class AdminService {
                 .build();
 
         return UserDto.from(users.save(responder));
+    }
+
+    private static String canonicalUnit(String unit) {
+        if (unit == null || unit.isBlank()) {
+            throw new IllegalArgumentException("Responder unit is required");
+        }
+        String trimmed = unit.trim();
+        for (String allowed : ALLOWED_UNITS) {
+            if (allowed.equalsIgnoreCase(trimmed)) {
+                return allowed;
+            }
+        }
+        throw new IllegalArgumentException(
+                "Unknown responder unit. Allowed: " + String.join(", ", ALLOWED_UNITS));
+    }
+
+    private static String normalizePhone(String phoneNumber) {
+        if (phoneNumber == null) return null;
+        String trimmed = phoneNumber.trim();
+        if (trimmed.isEmpty()) return null;
+        if (trimmed.length() > 30) {
+            throw new IllegalArgumentException("Phone number must be at most 30 characters");
+        }
+        if (!trimmed.matches("^[+0-9()\\-\\s]{7,30}$")) {
+            throw new IllegalArgumentException("Phone number format is invalid");
+        }
+        return trimmed;
     }
 
     public List<UserDto> listResponders() {

@@ -22,6 +22,18 @@ CREATE TABLE IF NOT EXISTS incidents (
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reported_at timestamptz;
 CREATE INDEX IF NOT EXISTS incidents_reported_at_idx ON incidents (reported_at DESC);
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'incidents_status_ck') THEN
+        ALTER TABLE incidents ADD CONSTRAINT incidents_status_ck
+            CHECK (status IN ('Reported', 'En Route', 'Resolved'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'incidents_severity_ck') THEN
+        ALTER TABLE incidents ADD CONSTRAINT incidents_severity_ck
+            CHECK (severity IS NULL OR severity IN ('high', 'medium', 'low'));
+    END IF;
+END $$;
+
 -- Accounts: students (REPORTER), staff (RESPONDER) and admins.
 CREATE TABLE IF NOT EXISTS users (
     id                  text PRIMARY KEY,

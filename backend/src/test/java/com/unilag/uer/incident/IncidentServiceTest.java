@@ -134,15 +134,15 @@ class IncidentServiceTest {
 
     @Test
     void getIncidents_scopesResponderToOwnUnitAndGeneral() {
-        when(repository.findAll()).thenReturn(List.of(
+        when(repository.findVisibleToUnit("General Dispatch", "Alpha Base")).thenReturn(List.of(
                 incident("1", "Alpha Base", Instant.parse("2026-12-14T10:00:00Z")),
                 incident("2", "General Dispatch", Instant.parse("2026-12-14T11:00:00Z")),
-                incident("3", "Medical Center", Instant.parse("2026-12-14T12:00:00Z")),
                 incident("4", "Alpha Base, Fire Station", Instant.parse("2026-12-14T09:00:00Z"))));
 
         List<Incident> result = service.getIncidents(Optional.of("Alpha Base"));
 
         assertEquals(List.of("2", "1", "4"), result.stream().map(Incident::getId).toList());
+        verify(repository, never()).findAll();
     }
 
     @Test
