@@ -41,8 +41,8 @@ export function formatIncidentDateTime(reportedAt?: string | null, fallbackTime?
       return `${day}, ${time}`
     }
   }
-  if (!fallbackTime) return ''
-  return `Today, ${fallbackTime}`
+  // Legacy rows may only have a time-of-day string with no date; don't guess "Today".
+  return fallbackTime || 'Time unavailable'
 }
 
 export function formatIncidentLoggedAt(reportedAt?: string | null, fallbackTime?: string): string {
@@ -61,5 +61,6 @@ export function formatIncidentLoggedAt(reportedAt?: string | null, fallbackTime?
       )
     }
   }
-  return `${fallbackTime || 'Unknown time'} - Logged in system`
+  if (fallbackTime) return `${fallbackTime} - Logged in system`
+  return 'Logged in system'
 }
