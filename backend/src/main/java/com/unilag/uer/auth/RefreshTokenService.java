@@ -72,7 +72,10 @@ public class RefreshTokenService {
                 .orElseThrow(() -> new BadCredentialsException("Invalid refresh token"));
 
         if (current.getRevokedAt() != null) {
+            // Reuse detected: revoke all tokens for this user (all families) to
+            // contain possible token theft, then force re-authentication.
             revokeFamily(current.getFamilyId());
+            revokeAllForUser(current.getUserId());
             throw new BadCredentialsException("Refresh token has already been used");
         }
 
