@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -37,9 +38,13 @@ public class IncidentService {
     private static final int MAX_IMAGES = 4;
     private static final int MAX_IMAGE_CHARS = 1_500_000; // ~1.1MB binary as base64 data URL
     private static final int MAX_TOTAL_IMAGE_CHARS = 5_000_000;
+    private static final int MAX_IMAGE_BYTES = 1_000_000;
+    private static final int MAX_TOTAL_IMAGE_BYTES = 4_000_000;
     private static final int MAX_TEXT_CHARS = 5_000;
     private static final int MAX_LOCATION_TEXT_CHARS = 500;
     private static final int MAX_SHORT_TEXT_CHARS = 200;
+    private static final Set<String> ALLOWED_IMAGE_MIME_TYPES = Set.of(
+            "image/jpeg", "image/jpg", "image/png", "image/webp");
 
     private final IncidentRepository repository;
     private final SimpMessagingTemplate messagingTemplate;
@@ -191,7 +196,8 @@ public class IncidentService {
         if (images.size() > MAX_IMAGES) {
             throw new IllegalArgumentException("images must contain at most " + MAX_IMAGES + " items");
         }
-        int total = 0;
+        int totalChars = 0;
+        int totalBytes = 0;
         for (String image : images) {
             if (image == null || image.isBlank()) {
                 throw new IllegalArgumentException("images must not contain blank values");
@@ -200,15 +206,41 @@ public class IncidentService {
             if (len > MAX_IMAGE_CHARS) {
                 throw new IllegalArgumentException("each image must be at most " + MAX_IMAGE_CHARS + " characters");
             }
-            total += len;
-            if (total > MAX_TOTAL_IMAGE_CHARS) {
+            totalChars += len;
+            if (totalChars > MAX_TOTAL_IMAGE_CHARS) {
                 throw new IllegalArgumentException("total image payload is too large");
             }
-            if (!image.startsWith("data:image/")) {
-                throw new IllegalArgumentException("images must be data image URLs");
+            totalBytes += validateImageDataUrl(image);
+            if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+                throw new IllegalArgumentException("total image payload is too large");
             }
         }
         return List.copyOf(images);
+    }
+
+    private static int validateImageDataUrl(String image) {
+        if (!image.startsWith("data:") || !image.contains(";base64,")) {
+            throw new IllegalArgumentException("images must be base64 data image URLs");
+        }
+        int comma = image.indexOf(',');
+        String metadata = image.substring(5, comma); // after "data:"
+        String mimeType = metadata.substring(0, metadata.indexOf(';')).toLowerCase();
+        if (!ALLOWED_IMAGE_MIME_TYPES.contains(mimeType)) {
+            throw new IllegalArgumentException(
+                    "Unsupported image type. Allowed: jpeg, png, webp");
+        }
+
+        String base64 = image.substring(comma + 1);
+        final byte[] decoded;
+        try {
+            decoded = Base64.getMimeDecoder().decode(base64);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("image data is not valid base64");
+        }
+        if (decoded.length == 0 || decoded.length > MAX_IMAGE_BYTES) {
+            throw new IllegalArgumentException("each image must be at most 1MB");
+        }
+        return decoded.length;
     }
 
     static boolean isVisibleToUnit(String tagged, String unit) {

@@ -98,8 +98,8 @@ class IncidentServiceTest {
     @Test
     void createIncident_rejectsTooManyImages() {
         IncidentRequest request = validRequest()
-                .images(List.of("data:image/png;base64,a", "data:image/png;base64,b",
-                        "data:image/png;base64,c", "data:image/png;base64,d", "data:image/png;base64,e"))
+                .images(List.of("data:image/png;base64,AAAA", "data:image/png;base64,AAAA",
+                        "data:image/png;base64,AAAA", "data:image/png;base64,AAAA", "data:image/png;base64,AAAA"))
                 .build();
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.createIncident(request, "reporter-1"));
