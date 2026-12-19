@@ -237,12 +237,14 @@ public class IncidentService {
      * are sorted newest first.
      */
     public List<Incident> getIncidents(Optional<String> department) {
-        String unit = department.filter(d -> !d.isBlank()).orElse(null);
-        List<Incident> incidents = unit == null
-                ? repository.findAll()
-                : repository.findAll().stream()
-                        .filter(i -> isVisibleToUnit(i.getTagged(), unit))
-                        .toList();
+        String unit = department.filter(d -> !d.isBlank()).map(String::trim).orElse(null);
+        List<Incident> incidents;
+        if (unit == null || GENERAL_TAG.equals(unit)) {
+            // Admin (null) and General Dispatch responders have campus-wide access.
+            incidents = repository.findAll();
+        } else {
+            incidents = repository.findVisibleToUnit(GENERAL_TAG, unit);
+        }
 
         return incidents.stream()
                 .sorted(NEWEST_FIRST)
