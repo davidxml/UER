@@ -87,6 +87,7 @@ public class RefreshTokenService {
         User user = users.findById(current.getUserId()).orElse(null);
         if (user == null || !user.isEnabled()) {
             revokeFamily(current.getFamilyId());
+            revokeAllForUser(current.getUserId());
             throw new BadCredentialsException("Invalid refresh token");
         }
 
