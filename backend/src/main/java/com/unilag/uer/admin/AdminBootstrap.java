@@ -71,6 +71,6 @@ public class AdminBootstrap implements CommandLineRunner {
                 .build();
 
         users.save(admin);
-        log.info("Bootstrapped admin account: {}", admin.getLoginId());
+        log.info("Bootstrapped initial admin account.");
     }
 }
